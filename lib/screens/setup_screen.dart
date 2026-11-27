@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../persian.dart';
+import '../sfx.dart';
 import 'quiz_screen.dart';
 
 class SetupScreen extends StatefulWidget {
@@ -59,6 +60,15 @@ class _SetupScreenState extends State<SetupScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'صدا',
+            icon: Icon(
+              Sfx.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            ),
+            onPressed: () => setState(() => Sfx.enabled = !Sfx.enabled),
+          ),
+        ],
       ),
       body: SafeArea(
         child: ListView(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../colors.dart';
 import '../models.dart';
 import '../persian.dart';
+import '../sfx.dart';
 import '../widgets/feedback_overlay.dart';
 import '../widgets/keypad.dart';
 import 'result_screen.dart';
@@ -100,10 +101,12 @@ class _QuizScreenState extends State<QuizScreen> {
           : (q.isCorrect ? null : 'جواب درست: ${fa(q.answer)}');
       _feedbackKey++;
     });
+    Sfx.play(q.isCorrect ? 'correct' : 'wrong');
 
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       if (_index + 1 >= widget.questions.length) {
+        Sfx.play('finish');
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => ResultScreen(
