@@ -1,4 +1,4 @@
-name: Build Android APK (arm64-v8a)
+name: Build Android (universal + arm64 APK, AAB)
 
 on:
   push:
@@ -11,10 +11,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KS_PASS: ${{ secrets.KS_PASS }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -29,27 +32,68 @@ jobs:
           flutter create --platforms=android --org com.amiraliandma --project-name zarb_app .
           rm -rf test
           sed -i 's/android:label="zarb_app"/android:label="تمرین ضرب"/' android/app/src/main/AndroidManifest.xml
+          grep -n 'android:label' android/app/src/main/AndroidManifest.xml
+
+      - name: Configure release signing
+        run: |
+          if [ -z "$KS_PASS" ]; then echo "Signing secrets are missing"; exit 1; fi
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          python3 tool/patch_signing.py
 
       - name: Get packages
         run: flutter pub get
 
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Build APK for arm64-v8a
-        run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }}
+      - name: Build universal APK
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk zarb-practice-universal.apk
 
-      - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk zarb-practice-arm64-v8a.apk
+      - name: Build arm64-v8a APK
+        run: |
+          flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk zarb-practice-arm64-v8a.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Build App Bundle (AAB)
+        run: |
+          flutter build appbundle --release --build-number=${{ github.run_number }}
+          cp build/app/outputs/bundle/release/app-release.aab zarb-practice.aab
+
+      - name: Verify release signatures
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in zarb-practice-*.apk; do
+            echo "== $f"
+            "$BT/apksigner" verify --print-certs "$f" | tee cert.txt
+            if grep -q "Android Debug" cert.txt; then echo "$f is debug-signed!"; exit 1; fi
+          done
+          "$BT/aapt2" dump badging zarb-practice-universal.apk | grep -E "^package|native-code|application-label|sdkVersion|targetSdkVersion"
+          ls -la zarb-practice*
+
+      - uses: actions/upload-artifact@v5
         with:
-          name: zarb-practice-arm64-v8a
-          path: zarb-practice-arm64-v8a.apk
+          name: zarb-practice-${{ github.run_number }}
+          path: |
+            zarb-practice-universal.apk
+            zarb-practice-arm64-v8a.apk
+            zarb-practice.aab
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: تمرین ضرب - نسخه ${{ github.run_number }}
-          files: zarb-practice-arm64-v8a.apk
+          body: |
+            - `zarb-practice-universal.apk`: همه گوشیها (مناسب بازار و مایکت)
+            - `zarb-practice-arm64-v8a.apk`: فقط گوشیهای arm64-v8a (حجم کمتر)
+            - `zarb-practice.aab`: App Bundle
+          files: |
+            zarb-practice-universal.apk
+            zarb-practice-arm64-v8a.apk
+            zarb-practice.aab
